@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>YT Tools</title>
+    <style>
+      :root { color-scheme: light dark; --line: light-dark(#ddd, #444); --muted: light-dark(#606060, #aaa); }
+      body { width: 260px; margin: 0; padding: 16px; font: 14px/1.4 system-ui, sans-serif; background: light-dark(#fff, #1f1f1f); color: light-dark(#0f0f0f, #f1f1f1); }
+      header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+      h1 { font-size: 15px; margin: 0; }
+      #rate { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      #presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+      button { padding: 7px 0; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+      button:hover:not(:disabled) { background: light-dark(#f2f2f2, #333); }
+      button[aria-pressed="true"] { background: light-dark(#0f0f0f, #f1f1f1); color: light-dark(#fff, #0f0f0f); }
+      button:disabled { opacity: 0.4; cursor: default; }
+      label { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+      select { font: inherit; padding: 3px 6px; }
+      p { margin: 14px 0 0; color: var(--muted); font-size: 12px; }
+      kbd { font: inherit; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Playback speed</h1>
+      <output id="rate">–</output>
+    </header>
+    <div id="presets"></div>
+    <label>
+      Fastest speed
+      <select id="maxSpeed">
+        <option value="3">3x</option>
+        <option value="4">4x</option>
+        <option value="5">5x</option>
+        <option value="8">8x</option>
+        <option value="10">10x</option>
+        <option value="16">16x</option>
+      </select>
+    </label>
+    <label>
+      Step above 2x
+      <select id="step">
+        <option value="0.25">0.25x</option>
+        <option value="0.5">0.5x</option>
+        <option value="1">1x</option>
+      </select>
+    </label>
+    <p id="hint"><kbd>Shift</kbd> <kbd>&gt;</kbd> faster, <kbd>Shift</kbd> <kbd>&lt;</kbd> slower</p>
+    <script src="popup.js"></script>
+  </body>
+</html>
