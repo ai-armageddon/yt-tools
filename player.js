@@ -1,6 +1,7 @@
 // YT Tools: extends YouTube's speed shortcuts past 2x.
 //   Shift + >   faster
 //   Shift + <   slower
+// If a default speed is set, it also asks which speed to use before a video plays.
 //
 // Runs in the page's own world so it can talk to YouTube's player API. YouTube
 // handles every speed it supports natively; this script only takes over above
@@ -10,7 +11,8 @@
   const CHROME_MAX = 16; // Chrome throws if playbackRate goes higher
   const STORE_KEY = 'yt-tools-rate';
 
-  const settings = { maxSpeed: 4, step: 0.5 };
+  const settings = { maxSpeed: 4, step: 0.5, defaultSpeed: 0 }; // defaultSpeed 0 is off
+  let settingsLoaded = false;
 
   // Speed above YouTube's limit that we're holding, or null when YouTube is in
   // charge. Kept per tab, the same way YouTube remembers its own speed.
@@ -123,6 +125,218 @@
     hideTimer = setTimeout(() => (toast.style.opacity = '0'), 800);
   }
 
+  // --- Speed prompt before a video plays -------------------------------------
+
+  const PROMPT_SECONDS = 5;
+  const PROMPT_CSS = `
+    :host { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2001; }
+    .card { box-sizing: border-box; width: 260px; padding: 16px; border-radius: 12px; overflow: hidden; position: relative;
+      background: #0f0f0f; color: #fff; text-align: center; cursor: default; user-select: none;
+      font: 14px/1.4 "YouTube Noto", Roboto, Arial, sans-serif; }
+    .row { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 12px; }
+    output { font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    button { border: 0; border-radius: 18px; height: 36px; font: inherit; font-weight: 500; cursor: pointer; }
+    button:focus-visible { outline: 2px solid #3ea6ff; outline-offset: 2px; }
+    .step { width: 36px; font-size: 20px; background: rgba(255, 255, 255, 0.15); color: #fff; }
+    .step:hover { background: rgba(255, 255, 255, 0.25); }
+    .play { width: 100%; background: #f1f1f1; color: #0f0f0f; }
+    .play:hover { background: #d9d9d9; }
+    .hint { margin-top: 10px; font-size: 12px; color: #aaa; }
+  `;
+
+  // The open prompt, or null: { player, videoId, rate, deadline, timer, host, ... }
+  let prompt = null;
+  let askedId = null; // last video we asked about, so replays and seeks don't ask again
+  const swallowedKeys = new Set();
+
+  const getVideoId = (player) => player.getVideoData?.()?.video_id || null;
+  const isWatchPage = () => /^\/(watch$|live\/)/.test(location.pathname);
+
+  function hold(player) {
+    player.pauseVideo?.();
+    const video = getVideo(player);
+    if (video && !video.paused) video.pause();
+  }
+
+  function resume(player) {
+    if (player.playVideo) player.playVideo();
+    else getVideo(player)?.play().catch(() => {});
+  }
+
+  // Runs whenever a video starts or progresses, and asks once per video.
+  function maybePrompt(e) {
+    const player = getPlayer();
+    const video = getVideo(player);
+    if (!video || e.target !== video) return;
+    if (prompt) checkPrompt();
+    if (prompt) return;
+    if (!settingsLoaded || video.paused || !isWatchPage() || isAd(player)) return;
+
+    const videoId = getVideoId(player);
+    if (!videoId || videoId === askedId) return;
+    askedId = videoId;
+    if (!settings.defaultSpeed || player.getVideoData().isLive) return;
+    openPrompt(player, videoId);
+  }
+
+  function openPrompt(player, videoId) {
+    hold(player);
+
+    const make = (tag, className, text) => {
+      const el = document.createElement(tag);
+      el.className = className;
+      el.textContent = text;
+      return el;
+    };
+    const button = (className, text, label, onclick) => {
+      const el = make('button', className, text);
+      el.type = 'button';
+      if (label) el.setAttribute('aria-label', label);
+      el.onclick = onclick;
+      return el;
+    };
+
+    const host = document.createElement('div');
+    host.id = 'yt-tools-prompt';
+    const root = host.attachShadow({ mode: 'open' });
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(PROMPT_CSS);
+    root.adoptedStyleSheets = [sheet];
+
+    const card = make('div', 'card', '');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'Playback speed');
+    const row = make('div', 'row', '');
+    const output = make('output', '', '');
+    const play = button('play', '', '', () => finishPrompt());
+    row.append(
+      button('step', '−', 'Slower', () => stepPrompt(-1)),
+      output,
+      button('step', '+', 'Faster', () => stepPrompt(1))
+    );
+    card.append(make('div', '', 'Play at this speed?'), row, play, make('div', 'hint', '← → change · Enter play'));
+    root.append(card);
+
+    // Keep clicks on the card from reaching the player, which would toggle playback.
+    for (const type of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']) {
+      host.addEventListener(type, (e) => e.stopPropagation());
+    }
+
+    prompt = { player, videoId, host, output, play, rate: Math.min(settings.defaultSpeed, settings.maxSpeed) };
+    restartCountdown();
+    prompt.timer = setInterval(checkPrompt, 200);
+    player.appendChild(host); // inside the player, so it still shows in fullscreen
+  }
+
+  function renderPrompt() {
+    prompt.output.textContent = format(prompt.rate);
+    const seconds = Math.max(1, Math.ceil((prompt.deadline - performance.now()) / 1000));
+    prompt.play.textContent = `Play (${seconds})`;
+  }
+
+  function restartCountdown() {
+    prompt.deadline = performance.now() + PROMPT_SECONDS * 1000;
+    renderPrompt();
+  }
+
+  function checkPrompt() {
+    const { player, videoId, deadline } = prompt;
+    if (getPlayer() !== player || !isWatchPage() || getVideoId(player) !== videoId) {
+      closePrompt(); // moved on to something else
+    } else if (isAd(player)) {
+      // An ad slipped in first. Let it run and ask again when the video starts.
+      closePrompt();
+      askedId = null;
+      resume(player);
+    } else if (performance.now() >= deadline) {
+      finishPrompt();
+    } else {
+      if (!getVideo(player)?.paused) hold(player); // YouTube tried to start it anyway
+      renderPrompt();
+    }
+  }
+
+  function stepPrompt(direction) {
+    const limit = nativeMax(prompt.player);
+    const { rate } = prompt;
+    const next =
+      rate > limit + EPS || (direction > 0 && rate >= limit - EPS)
+        ? nextRate(rate, limit, direction)
+        : Math.min(rate + direction * 0.25, limit);
+    prompt.rate = Math.min(Math.max(next, 0.25), settings.maxSpeed);
+    restartCountdown();
+  }
+
+  function closePrompt() {
+    clearInterval(prompt.timer);
+    prompt.host.remove();
+    prompt = null;
+  }
+
+  function finishPrompt(rate = prompt.rate) {
+    const { player } = prompt;
+    closePrompt();
+    setRate(player, rate);
+    resume(player);
+  }
+
+  function swallow(e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+
+  // Registered before the shortcut handler below, so the prompt gets keys first.
+  addEventListener(
+    'keydown',
+    (e) => {
+      if (!prompt || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || isTyping(e)) return;
+      const inPrompt = e.composedPath().includes(prompt.host);
+      const direction =
+        directionFor(e) || { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key] || 0;
+
+      if (direction) {
+        swallow(e);
+        stepPrompt(direction);
+      } else if (e.key === 'Tab') {
+        if (inPrompt) return;
+        swallow(e);
+        prompt.play.focus();
+      } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'k') {
+        // A focused button in the prompt handles its own Enter and Space.
+        if (inPrompt && e.key !== 'k') e.stopImmediatePropagation();
+        else {
+          swallow(e);
+          if (!e.repeat) finishPrompt();
+        }
+      } else {
+        return;
+      }
+      swallowedKeys.add(e.code);
+    },
+    true
+  );
+
+  // YouTube also acts on keyup (Space toggles playback), so hide the other half too.
+  addEventListener(
+    'keyup',
+    (e) => {
+      if (swallowedKeys.delete(e.code)) e.stopImmediatePropagation();
+    },
+    true
+  );
+
+  // Clicking the video or its play button while we're holding it means "play".
+  addEventListener(
+    'click',
+    (e) => {
+      if (!prompt || !(e.target instanceof Element) || !prompt.player.contains(e.target)) return;
+      if (!e.target.closest('.html5-video-container, .ytp-play-button, .ytp-large-play-button, .ytp-cued-thumbnail-overlay')) return;
+      swallow(e);
+      finishPrompt();
+    },
+    true
+  );
+
   // --- Keyboard --------------------------------------------------------------
 
   function isTyping(e) {
@@ -188,6 +402,11 @@
   document.addEventListener(
     'ratechange',
     (e) => {
+      // Picking a speed in YouTube's menu answers the prompt.
+      if (prompt && e.target === getVideo(prompt.player) && performance.now() - lastMenuClick < 1000) {
+        finishPrompt(prompt.player.getPlaybackRate());
+        return;
+      }
       if (boost === null) return;
       const player = getPlayer();
       if (!player || e.target !== getVideo(player) || isAd(player)) return;
@@ -197,6 +416,9 @@
     },
     true
   );
+  for (const type of ['play', 'playing', 'timeupdate']) {
+    document.addEventListener(type, maybePrompt, true);
+  }
   for (const type of ['loadedmetadata', 'playing', 'timeupdate']) {
     document.addEventListener(type, enforce, true);
   }
@@ -207,6 +429,8 @@
     const next = JSON.parse(e.detail);
     if (next.maxSpeed >= 2 && next.maxSpeed <= CHROME_MAX) settings.maxSpeed = next.maxSpeed;
     if (next.step > 0) settings.step = next.step;
+    if (next.defaultSpeed >= 0 && next.defaultSpeed <= CHROME_MAX) settings.defaultSpeed = next.defaultSpeed;
+    settingsLoaded = true;
     if (boost !== null && boost > settings.maxSpeed) {
       const player = getPlayer();
       if (player) setRate(player, settings.maxSpeed);
@@ -217,7 +441,9 @@
   addEventListener('yt-tools:set-rate', (e) => {
     const player = getPlayer();
     const rate = Number(e.detail);
-    if (player && rate > 0) setRate(player, rate);
+    if (!player || !(rate > 0)) return;
+    if (prompt) finishPrompt(rate);
+    else setRate(player, rate);
   });
 
   addEventListener('yt-tools:get-rate', () => {

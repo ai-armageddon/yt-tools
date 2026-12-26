@@ -47,11 +47,12 @@ Needs Chrome 111 or later.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/popup-dark.png">
-  <img src="docs/popup-light.png" width="292" align="right" alt="The popup, with speed buttons from 1x to 16x and two settings">
+  <img src="docs/popup-light.png" width="292" align="right" alt="The popup, with speed buttons from 1x to 16x and settings">
 </picture>
 
 Click the toolbar icon to jump straight to a speed, or to change:
 
+- **Default speed:** the speed new videos start at. Off by default. See below.
 - **Fastest speed:** where <kbd>Shift</kbd> + <kbd>&gt;</kbd> stops. 4x by default, up to 16x, which is Chrome's own limit.
 - **Step above 2x:** how much each press adds. 0.5x by default, or 0.25x or 1x.
 
@@ -59,23 +60,34 @@ The popup follows your light or dark theme.
 
 <br clear="right">
 
+## Default speed
+
+With a default speed set, each video waits while a small prompt over the player asks whether to use that speed. If you do nothing for 5 seconds, it plays at the default.
+
+| Input | Action |
+| --- | --- |
+| <kbd>←</kbd> <kbd>→</kbd>, <kbd>Shift</kbd> + <kbd>&lt;</kbd> <kbd>&gt;</kbd>, or the − and + buttons | Change the speed and restart the countdown |
+| <kbd>Enter</kbd>, <kbd>Space</kbd>, the Play button, or a click on the video | Play now |
+
+The change applies to that video only; the default stays as set. The prompt comes after any opening ad, appears once per video, and skips Shorts and live streams.
+
 ## Good to know
 
 - Works on `www.youtube.com` videos and Shorts, not on videos embedded in other sites.
-- A speed above 2x carries over to the next video in the same tab.
+- A speed above 2x carries over to the next video in the same tab, unless you've set a default speed.
 - Ads play at normal speed.
 - YouTube's speed menu shows 2x while you're going faster, because it can't display more. Picking a speed there takes over.
 
 ## Privacy
 
-The extension collects nothing and makes no network requests. It runs only on `www.youtube.com`, and `storage` is its only permission. It saves your two settings with Chrome's sync storage, and the current boosted speed in the tab's session storage.
+The extension collects nothing and makes no network requests. It runs only on `www.youtube.com`, and `storage` is its only permission. It saves your three settings with Chrome's sync storage, and the current boosted speed in the tab's session storage.
 
 ## Project layout
 
 | File | Purpose |
 | --- | --- |
 | `manifest.json` | Extension manifest |
-| `player.js` | Shortcuts and speed control, running in the YouTube page |
+| `player.js` | Shortcuts, speed control and the speed prompt, running in the YouTube page |
 | `bridge.js` | Passes settings and popup messages to `player.js` |
 | `popup.html`, `popup.js` | The toolbar popup |
 

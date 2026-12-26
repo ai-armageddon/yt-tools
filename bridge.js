@@ -1,6 +1,6 @@
 // Connects extension storage and the popup to player.js, which runs in the
 // page's world and has no access to chrome.* APIs.
-const DEFAULTS = { maxSpeed: 4, step: 0.5 };
+const DEFAULTS = { maxSpeed: 4, step: 0.5, defaultSpeed: 0 };
 
 const send = (name, detail) => dispatchEvent(new CustomEvent(`yt-tools:${name}`, { detail }));
 
